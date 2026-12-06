@@ -89,7 +89,7 @@ const sb = configLooksValid ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : nu
  * from. It must match CACHE_NAME in sw.js, and both must be bumped in the same
  * commit — a report labelled with a version that was never deployed is worse
  * than no label at all. */
-const APP_VERSION = "gardening-v69-today-footer";
+const APP_VERSION = "gardening-v70-hero-preference";
 
 /* ---- Small helpers ------------------------------------------------------- */
 
@@ -2010,11 +2010,23 @@ function heroCandidate(item) {
   return item.schedule_state === "current" && Number.isFinite(taskMinutes(item));
 }
 
-/* Shortest candidate wins. On an equal duration a generated task wins, so a
- * Custom Job becomes the hero only when it is genuinely shorter than every
- * generated candidate, or when there is none; being custom earns nothing.
+/* Issue #80 (WGT-HERO1/HERO2): practical gardening is preferred over
+ * supporting work. A generated task whose existing category is exactly "Tools"
+ * is supporting; every other generated task, including one with a missing or
+ * unrecognised category, and every eligible Custom Job is preferred. Tools
+ * tasks remain fallback candidates when nothing preferred is eligible. Nothing
+ * is read from titles or instructions, and no task is singled out by id. */
+function heroSupportingTier(item) {
+  return !isCustomTodayItem(item) && item.category === "Tools" ? 1 : 0;
+}
+
+/* The preferred tier wins first. Within a tier the shortest candidate wins. On
+ * an equal duration a generated task wins, so being custom earns nothing.
  * Stream order then settles any remaining tie. */
 function compareHeroCandidates(a, b) {
+  const tierA = heroSupportingTier(a.task);
+  const tierB = heroSupportingTier(b.task);
+  if (tierA !== tierB) return tierA - tierB;
   const minutesA = taskMinutes(a.task);
   const minutesB = taskMinutes(b.task);
   if (minutesA !== minutesB) return minutesA < minutesB ? -1 : 1;
@@ -2025,7 +2037,8 @@ function compareHeroCandidates(a, b) {
 
 /* The server's stream order remains authoritative for the normal list. The
  * one display exception is the hero, lifted to the top. With no fixed hero
- * the shortest candidate is chosen; with one, only that item can be hero. */
+ * the preferred, shortest candidate is chosen; with one, only that item can be
+ * hero. */
 function orderTasksForDisplay(tasks, maximumMinutes, fixedHeroKey) {
   const indexed = (tasks || []).map((task, index) => ({ task, index }));
   const eligible = indexed.filter(entry => fitsAvailableTime(entry.task, maximumMinutes));
@@ -2193,14 +2206,14 @@ function taskCardMarkup(task, hero) {
   const priority = hero ? '<p class="task-priority-label">A good place to start</p>' : "";
 
   /* The hero already has a supporting line in the collapsed card, so its reason
-   * goes there, in place of the shortest-job sentence, rather than opening a
+   * goes there, in place of the generic sentence, rather than opening a
    * second one. Never both: two supporting sentences on the one elevated card
    * is exactly the "catalogue of competing recommendations" the design intent
    * rules out. Every other card carries its reason at the top of the expanded
    * panel instead, where "What to do" still leads. */
   const reason = taskReasonLine(task);
   const summary = hero
-    ? `<p class="task-summary">${escapeHtml(reason || "The shortest job in today’s list — a straightforward way to get going.")}</p>`
+    ? `<p class="task-summary">${escapeHtml(reason || "A manageable job to get you started.")}</p>`
     : "";
   const reasonLine = (reason && !hero)
     ? `<p class="task-reason">${escapeHtml(reason)}</p>`
@@ -2251,7 +2264,7 @@ function customJobCardMarkup(job, hero) {
   const titleId = "job-title-" + domId;
   const priority = hero ? '<p class="task-priority-label">A good place to start</p>' : "";
   const summary = hero
-    ? '<p class="task-summary">The shortest job in today’s list — a straightforward way to get going.</p>'
+    ? '<p class="task-summary">A manageable job to get you started.</p>'
     : "";
   const outstanding = job.schedule_state === "outstanding" ? " · Still to do" : "";
   const art = todayJobArt(job.custom_job_id);
